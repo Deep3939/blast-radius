@@ -1,0 +1,262 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Transform: AWS::Serverless-2016-10-31
+Description: >
+  Blast Radius — serverless AWS change-impact analysis.
+  Refresh Lambda snapshots the account graph on a schedule; Simulate Lambda
+  serves what-if analysis (graph traversal + Bedrock narrative) via API Gateway.
+
+Parameters:
+  Stage:
+    Type: String
+    Default: prod
+    Description: API Gateway stage name
+  ScheduleExpression:
+    Type: String
+    Default: rate(1 hour)
+    Description: How often the graph snapshot is refreshed
+  LogRetentionInDays:
+    Type: Number
+    Default: 30
+
+Globals:
+  Function:
+    Runtime: python3.13
+    Architectures: [arm64]
+    MemorySize: 512
+    Tags:
+      Project: blast-radius
+
+Resources:
+  # ── Snapshot storage ───────────────────────────────────────────────────
+  SnapshotBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      VersioningConfiguration:
+        Status: Enabled
+      LifecycleConfiguration:
+        Rules:
+          - Id: ExpireOldSnapshotVersions
+            Status: Enabled
+            NoncurrentVersionExpiration:
+              NoncurrentDays: 30
+
+  # ── Failure handling for the scheduled refresh ─────────────────────────
+  RefreshDLQ:
+    Type: AWS::SQS::Queue
+    Properties:
+      MessageRetentionPeriod: 1209600 # 14 days
+      SqsManagedSseEnabled: true
+
+  # ── Refresh function (EventBridge-scheduled) ───────────────────────────
+  RefreshFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: src/
+      Handler: handlers.refresh_snapshot.lambda_handler
+      Timeout: 120
+      Environment:
+        Variables:
+          SNAPSHOT_BUCKET: !Ref SnapshotBucket
+          SNAPSHOT_KEY: snapshots/snapshot.json
+      Policies:
+        - Statement:
+            - Sid: DescribeNetworkingAndCompute
+              Effect: Allow
+              Action:
+                - ec2:DescribeVpcs
+                - ec2:DescribeSubnets
+                - ec2:DescribeSecurityGroups
+                - ec2:DescribeInstances
+                - ec2:DescribeNetworkAcls
+                - rds:DescribeDBInstances
+                - lambda:ListFunctions
+              Resource: "*"
+        - Statement:
+            - Sid: WriteSnapshot
+              Effect: Allow
+              Action: s3:PutObject
+              Resource: !Sub "${SnapshotBucket.Arn}/snapshots/*"
+      Events:
+        ScheduledRefresh:
+          Type: Schedule
+          Properties:
+            Schedule: !Ref ScheduleExpression
+            Name: blast-radius-refresh
+            Description: Periodic re-introspection of the AWS account graph
+      EventInvokeConfig:
+        MaximumRetryAttempts: 2
+        DestinationConfig:
+          OnFailure:
+            Type: SQS
+            Destination: !GetAtt RefreshDLQ.Arn
+
+  RefreshFunctionLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub /aws/lambda/${RefreshFunction}
+      RetentionInDays: !Ref LogRetentionInDays
+
+  # ── Simulate function (API Gateway) ────────────────────────────────────
+  SimulateFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: src/
+      Handler: handlers.simulate.lambda_handler
+      Timeout: 30
+      Environment:
+        Variables:
+          SNAPSHOT_BUCKET: !Ref SnapshotBucket
+          SNAPSHOT_KEY: snapshots/snapshot.json
+      Policies:
+        - Statement:
+            - Sid: ReadSnapshot
+              Effect: Allow
+              Action: s3:GetObject
+              Resource: !Sub "${SnapshotBucket.Arn}/snapshots/*"
+        - Statement:
+            - Sid: InvokeBedrockNarrator
+              Effect: Allow
+              Action: bedrock:InvokeModel
+              Resource:
+                - "arn:aws:bedrock:*:*:inference-profile/us.anthropic.claude-sonnet-4-6"
+                - "arn:aws:bedrock:*::foundation-model/anthropic.claude-sonnet-4-6"
+      Events:
+        SimulateApi:
+          Type: Api
+          Properties:
+            RestApiId: !Ref BlastRadiusApi
+            Path: /simulate
+            Method: post
+
+  SimulateFunctionLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub /aws/lambda/${SimulateFunction}
+      RetentionInDays: !Ref LogRetentionInDays
+
+  # ── API Gateway (REST API for API-key + usage-plan throttling) ─────────
+  BlastRadiusApi:
+    Type: AWS::Serverless::Api
+    Properties:
+      StageName: !Ref Stage
+      Auth:
+        ApiKeyRequired: true
+      TracingEnabled: true
+
+  ApiKey:
+    Type: AWS::ApiGateway::ApiKey
+    DependsOn: BlastRadiusApiStage
+    Properties:
+      Enabled: true
+      StageKeys:
+        - RestApiId: !Ref BlastRadiusApi
+          StageName: !Ref Stage
+
+  UsagePlan:
+    Type: AWS::ApiGateway::UsagePlan
+    DependsOn: BlastRadiusApiStage
+    Properties:
+      ApiStages:
+        - ApiId: !Ref BlastRadiusApi
+          Stage: !Ref Stage
+      Throttle:
+        RateLimit: 5
+        BurstLimit: 10
+      Quota:
+        Limit: 1000
+        Period: DAY
+
+  UsagePlanKey:
+    Type: AWS::ApiGateway::UsagePlanKey
+    Properties:
+      KeyId: !Ref ApiKey
+      KeyType: API_KEY
+      UsagePlanId: !Ref UsagePlan
+
+  # ── Frontend hosting (private S3 + CloudFront with OAC) ────────────────
+  FrontendBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+
+  FrontendBucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref FrontendBucket
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: AllowCloudFrontOAC
+            Effect: Allow
+            Principal:
+              Service: cloudfront.amazonaws.com
+            Action: s3:GetObject
+            Resource: !Sub "${FrontendBucket.Arn}/*"
+            Condition:
+              StringEquals:
+                AWS:SourceArn: !Sub "arn:aws:cloudfront::${AWS::AccountId}:distribution/${FrontendDistribution}"
+
+  FrontendOAC:
+    Type: AWS::CloudFront::OriginAccessControl
+    Properties:
+      OriginAccessControlConfig:
+        Name: !Sub "${AWS::StackName}-frontend-oac"
+        OriginAccessControlOriginType: s3
+        SigningBehavior: always
+        SigningProtocol: sigv4
+
+  FrontendDistribution:
+    Type: AWS::CloudFront::Distribution
+    Properties:
+      DistributionConfig:
+        Enabled: true
+        DefaultRootObject: index.html
+        DefaultCacheBehavior:
+          TargetOriginId: frontend-s3
+          ViewerProtocolPolicy: redirect-to-https
+          AllowedMethods: [GET, HEAD]
+          CachedMethods: [GET, HEAD]
+          CachePolicyId: 658327ea-f89d-4fab-a63d-7e88639e58f6 # AWS Managed-CachingOptimized
+        Origins:
+          - Id: frontend-s3
+            DomainName: !GetAtt FrontendBucket.RegionalDomainName
+            OriginAccessControlId: !GetAtt FrontendOAC.Id
+            S3OriginConfig:
+              OriginAccessIdentity: ""
+        CustomErrorResponses:
+          - ErrorCode: 403
+            ResponseCode: 200
+            ResponsePagePath: /index.html
+          - ErrorCode: 404
+            ResponseCode: 200
+            ResponsePagePath: /index.html
+
+Outputs:
+  SnapshotBucketName:
+    Value: !Ref SnapshotBucket
+  ApiEndpoint:
+    Description: POST {endpoint}/simulate with header x-api-key
+    Value: !Sub "https://${BlastRadiusApi}.execute-api.${AWS::Region}.amazonaws.com/${Stage}/simulate"
+  ApiKeyId:
+    Value: !Ref ApiKey
+  FrontendBucketName:
+    Value: !Ref FrontendBucket
+  FrontendUrl:
+    Value: !Sub "https://${FrontendDistribution.DomainName}"

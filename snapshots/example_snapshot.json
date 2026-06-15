@@ -1,0 +1,99 @@
+{
+  "metadata": {
+    "captured_at": "2026-06-01T00:00:00Z",
+    "note": "Sanitized example snapshot — real IDs and IPs replaced. Run --live to pull your own account.",
+    "node_count": 16,
+    "edge_count": 26
+  },
+  "nodes": [
+    {"id": "vpc-0example001", "type": "VPC", "name": "production-vpc", "cidr": "10.0.0.0/16", "is_default": false},
+    {"id": "subnet-0example001", "type": "Subnet", "name": "prod-private-1a", "cidr": "10.0.1.0/24", "az": "us-east-1a", "public": false},
+    {"id": "subnet-0example002", "type": "Subnet", "name": "prod-private-1b", "cidr": "10.0.2.0/24", "az": "us-east-1b", "public": false},
+    {"id": "subnet-0example003", "type": "Subnet", "name": "prod-public-1a", "cidr": "10.0.10.0/24", "az": "us-east-1a", "public": true},
+    {"id": "sg-0example001", "type": "SecurityGroup", "name": "web-tier-sg", "vpc_id": "vpc-0example001",
+      "inbound_rules": [
+        {"protocol": "tcp", "from_port": 443, "to_port": 443, "sources": ["0.0.0.0/0"]},
+        {"protocol": "tcp", "from_port": 80, "to_port": 80, "sources": ["0.0.0.0/0"]}
+      ],
+      "outbound_rules": [
+        {"protocol": "-1", "from_port": 0, "to_port": 65535, "sources": ["0.0.0.0/0"]}
+      ]
+    },
+    {"id": "sg-0example002", "type": "SecurityGroup", "name": "app-tier-sg", "vpc_id": "vpc-0example001",
+      "inbound_rules": [
+        {"protocol": "tcp", "from_port": 8080, "to_port": 8080, "sources": ["sg-0example001"]}
+      ],
+      "outbound_rules": [
+        {"protocol": "-1", "from_port": 0, "to_port": 65535, "sources": ["0.0.0.0/0"]}
+      ]
+    },
+    {"id": "sg-0example003", "type": "SecurityGroup", "name": "db-tier-sg", "vpc_id": "vpc-0example001",
+      "inbound_rules": [
+        {"protocol": "tcp", "from_port": 5432, "to_port": 5432, "sources": ["sg-0example002"]}
+      ],
+      "outbound_rules": [
+        {"protocol": "-1", "from_port": 0, "to_port": 65535, "sources": ["0.0.0.0/0"]}
+      ]
+    },
+    {"id": "i-0example001", "type": "EC2Instance", "name": "web-server-1", "state": "running",
+      "instance_type": "t3.medium", "private_ip": "10.0.10.10", "public_ip": "54.x.x.x",
+      "subnet_id": "subnet-0example003", "vpc_id": "vpc-0example001", "attached_sgs": ["sg-0example001"]},
+    {"id": "i-0example002", "type": "EC2Instance", "name": "app-server-1", "state": "running",
+      "instance_type": "t3.large", "private_ip": "10.0.1.20", "public_ip": null,
+      "subnet_id": "subnet-0example001", "vpc_id": "vpc-0example001", "attached_sgs": ["sg-0example002"]},
+    {"id": "i-0example003", "type": "EC2Instance", "name": "app-server-2", "state": "running",
+      "instance_type": "t3.large", "private_ip": "10.0.2.20", "public_ip": null,
+      "subnet_id": "subnet-0example002", "vpc_id": "vpc-0example001", "attached_sgs": ["sg-0example002"]},
+    {"id": "i-0example004", "type": "EC2Instance", "name": "db-primary", "state": "running",
+      "instance_type": "r6g.large", "private_ip": "10.0.1.100", "public_ip": null,
+      "subnet_id": "subnet-0example001", "vpc_id": "vpc-0example001", "attached_sgs": ["sg-0example003"]},
+    {"id": "i-0example005", "type": "EC2Instance", "name": "db-replica", "state": "running",
+      "instance_type": "r6g.large", "private_ip": "10.0.2.100", "public_ip": null,
+      "subnet_id": "subnet-0example002", "vpc_id": "vpc-0example001", "attached_sgs": ["sg-0example003"]},
+    {"id": "0.0.0.0/0", "type": "Internet", "name": "Internet (IPv4)"},
+    {"id": "db-0example001", "type": "RDSInstance", "name": "db-0example001", "engine": "postgres",
+      "instance_class": "db.r6g.large", "vpc_id": "vpc-0example001",
+      "subnet_ids": ["subnet-0example001", "subnet-0example002"], "attached_sgs": ["sg-0example003"]},
+    {"id": "arn:aws:lambda:us-east-1:000000000000:function:image-processor", "type": "LambdaFunction",
+      "name": "image-processor", "runtime": "python3.13", "vpc_id": "vpc-0example001",
+      "subnet_ids": ["subnet-0example002"], "attached_sgs": ["sg-0example002"]},
+    {"id": "acl-0example001", "type": "NetworkAcl", "name": "prod-private-1b-acl", "vpc_id": "vpc-0example001", "is_default": false,
+      "inbound_rules": [
+        {"rule_number": 100, "action": "allow", "protocol": "tcp", "from_port": 0, "to_port": 65535, "cidr": "10.0.0.0/16"},
+        {"rule_number": 32767, "action": "deny", "protocol": "-1", "from_port": 0, "to_port": 65535, "cidr": "0.0.0.0/0"}
+      ],
+      "outbound_rules": [
+        {"rule_number": 100, "action": "allow", "protocol": "-1", "from_port": 0, "to_port": 65535, "cidr": "0.0.0.0/0"},
+        {"rule_number": 32767, "action": "deny", "protocol": "-1", "from_port": 0, "to_port": 65535, "cidr": "0.0.0.0/0"}
+      ]
+    }
+  ],
+  "edges": [
+    {"source": "vpc-0example001", "target": "subnet-0example001", "relationship": "CONTAINS"},
+    {"source": "vpc-0example001", "target": "subnet-0example002", "relationship": "CONTAINS"},
+    {"source": "vpc-0example001", "target": "subnet-0example003", "relationship": "CONTAINS"},
+    {"source": "vpc-0example001", "target": "sg-0example001", "relationship": "CONTAINS"},
+    {"source": "vpc-0example001", "target": "sg-0example002", "relationship": "CONTAINS"},
+    {"source": "vpc-0example001", "target": "sg-0example003", "relationship": "CONTAINS"},
+    {"source": "subnet-0example003", "target": "i-0example001", "relationship": "CONTAINS"},
+    {"source": "subnet-0example001", "target": "i-0example002", "relationship": "CONTAINS"},
+    {"source": "subnet-0example002", "target": "i-0example003", "relationship": "CONTAINS"},
+    {"source": "subnet-0example001", "target": "i-0example004", "relationship": "CONTAINS"},
+    {"source": "subnet-0example002", "target": "i-0example005", "relationship": "CONTAINS"},
+    {"source": "i-0example001", "target": "sg-0example001", "relationship": "ATTACHED_TO"},
+    {"source": "i-0example002", "target": "sg-0example002", "relationship": "ATTACHED_TO"},
+    {"source": "i-0example003", "target": "sg-0example002", "relationship": "ATTACHED_TO"},
+    {"source": "i-0example004", "target": "sg-0example003", "relationship": "ATTACHED_TO"},
+    {"source": "i-0example005", "target": "sg-0example003", "relationship": "ATTACHED_TO"},
+    {"source": "sg-0example002", "target": "sg-0example001", "relationship": "REFERENCES", "direction": "inbound"},
+    {"source": "sg-0example003", "target": "sg-0example002", "relationship": "REFERENCES", "direction": "inbound"},
+    {"source": "sg-0example001", "target": "0.0.0.0/0", "relationship": "REFERENCES", "direction": "inbound"},
+    {"source": "subnet-0example001", "target": "db-0example001", "relationship": "CONTAINS"},
+    {"source": "subnet-0example002", "target": "db-0example001", "relationship": "CONTAINS"},
+    {"source": "db-0example001", "target": "sg-0example003", "relationship": "ATTACHED_TO"},
+    {"source": "subnet-0example002", "target": "arn:aws:lambda:us-east-1:000000000000:function:image-processor", "relationship": "CONTAINS"},
+    {"source": "arn:aws:lambda:us-east-1:000000000000:function:image-processor", "target": "sg-0example002", "relationship": "ATTACHED_TO"},
+    {"source": "vpc-0example001", "target": "acl-0example001", "relationship": "CONTAINS"},
+    {"source": "acl-0example001", "target": "subnet-0example002", "relationship": "PROTECTS"}
+  ]
+}

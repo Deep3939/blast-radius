@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Blast Radius — AWS Change Impact Analysis</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <header>
+    <h1>💥 Blast Radius</h1>
+    <p>Simulate a security group change and see what it affects — before you make it.</p>
+  </header>
+
+  <main>
+    <section class="card">
+      <h2>API connection</h2>
+      <label for="apiEndpoint">Simulate endpoint URL</label>
+      <input id="apiEndpoint" type="text" placeholder="https://xxxx.execute-api.us-east-1.amazonaws.com/prod/simulate" />
+
+      <label for="apiKey">API key</label>
+      <input id="apiKey" type="password" placeholder="x-api-key value" />
+      <p class="hint">Stored only in your browser's local storage, sent as the <code>x-api-key</code> header.</p>
+    </section>
+
+    <section class="card">
+      <h2>Proposed change</h2>
+
+      <label for="sgId">Resource ID</label>
+      <input id="sgId" type="text" placeholder="sg-0example002 or acl-0example001" />
+
+      <label for="changeType">Change type</label>
+      <select id="changeType">
+        <option value="remove_rule">Remove inbound SG rule</option>
+        <option value="add_rule">Add inbound SG rule</option>
+        <option value="delete_sg">Delete security group</option>
+        <option value="add_nacl_rule">Add NACL rule</option>
+        <option value="remove_nacl_rule">Remove NACL rule</option>
+      </select>
+
+      <div id="ruleFields">
+        <label for="protocol">Protocol</label>
+        <input id="protocol" type="text" value="tcp" />
+
+        <label for="port">Port</label>
+        <input id="port" type="number" placeholder="8080" />
+
+        <label for="source">Source (security group ID or 0.0.0.0/0)</label>
+        <input id="source" type="text" placeholder="sg-0example001" />
+      </div>
+
+      <div id="naclFields" hidden>
+        <label for="naclRuleNumber">Rule number</label>
+        <input id="naclRuleNumber" type="number" placeholder="90" />
+
+        <label for="naclAction">Action</label>
+        <select id="naclAction">
+          <option value="allow">Allow</option>
+          <option value="deny">Deny</option>
+        </select>
+
+        <label for="naclCidr">CIDR</label>
+        <input id="naclCidr" type="text" placeholder="0.0.0.0/0" />
+
+        <label class="checkbox">
+          <input id="naclEgress" type="checkbox" />
+          Outbound rule (default: inbound)
+        </label>
+      </div>
+
+      <label class="checkbox">
+        <input id="skipAi" type="checkbox" />
+        Skip AI narrative (faster, deterministic-only result)
+      </label>
+
+      <button id="runBtn">Simulate change</button>
+    </section>
+
+    <section class="card" id="resultCard" hidden>
+      <h2>Blast radius report</h2>
+      <div id="result"></div>
+    </section>
+  </main>
+
+  <script src="app.js"></script>
+</body>
+</html>

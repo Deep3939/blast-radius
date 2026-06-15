@@ -1,0 +1,25 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+env/
+
+# Snapshots with real account data — commit only sanitized examples
+snapshots/snapshot.json
+
+# AWS credentials — never commit these
+.env
+*.pem
+credentials
+
+# SAM build artifacts
+.aws-sam/
+
+# IDE
+.vscode/
+.idea/
+
+# OS
+.DS_Store

@@ -1,0 +1,43 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  demo:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Run demo against example snapshot
+        run: |
+          python main.py \
+            --snapshot snapshots/example_snapshot.json \
+            --sg sg-0example002 \
+            --change remove_rule \
+            --port 8080 \
+            --source sg-0example001 \
+            --no-ai
+
+      - name: Run NACL demo against example snapshot
+        run: |
+          python main.py \
+            --snapshot snapshots/example_snapshot.json \
+            --sg acl-0example001 \
+            --change add_nacl_rule \
+            --rule-number 90 \
+            --action allow \
+            --protocol tcp \
+            --port 22 \
+            --cidr 0.0.0.0/0 \
+            --no-ai
